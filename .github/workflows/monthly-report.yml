@@ -1,0 +1,48 @@
+name: Monthly Nifty Fundamental Report
+
+on:
+  schedule:
+    # 1st of every month, 06:00 UTC (11:30 IST)
+    - cron: '0 6 1 * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install yfinance pandas tabulate openpyxl
+
+      # Picks up the March/September index rebalances automatically.
+      # NSE sometimes blocks cloud IPs - keep the committed lists if so.
+      - name: Refresh Nifty constituents
+        continue-on-error: true
+        run: python build_watchlists.py
+
+      - name: Nifty 50 report
+        run: python fundamental_analysis.py --file nifty50.xlsx --html nifty50.html --title "Nifty 50"
+
+      - name: Nifty Next 50 report
+        run: python fundamental_analysis.py --file niftynext50.xlsx --html niftynext50.html --title "Nifty Next 50"
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add nifty50.html niftynext50.html nifty50.xlsx niftynext50.xlsx
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Monthly report update: $(date -u +'%Y-%m-%d')"
+            git push
+          fi
